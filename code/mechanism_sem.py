@@ -1,11 +1,12 @@
-"""City-scale SEM for Figure 3b. Fit ten regressions and report eight paths.
+"""City-scale SEM for Figure 3b. Fit ten paths in five equations and report eight coefficients.
 
     python mechanism_sem.py --input city_means.csv --workdir results
 
 The revised analysis uses one row per city. Shade, Received, DSR, DayLST
 and ST must be averaged over the same eligible pixels within a city.
 BMSI and Wind retain their citywide values. Cities have equal weight.
-The older input in sem_archive represents a different sample.
+Supply the revised city table separately. The older input in sem_archive
+represents a different sample and cannot reproduce the revised coefficients.
 
 For --input, install semopy==2.3.11, pandas and numpy. The --archive
 interface runs the same path specification in R/lavaan on archived data.
