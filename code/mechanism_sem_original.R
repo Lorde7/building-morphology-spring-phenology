@@ -1,36 +1,56 @@
-args <- commandArgs(trailingOnly=TRUE)
-if(length(args)!=2) stop("Supply output working directory and original SEM archive directory")
-setwd(args[1])
+# Figure 3b, R/lavaan implementation. Pass a city_means.csv or an original
+# archive directory after the output directory. The archive has older inputs.
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) != 2L) stop("Supply an output directory and a city CSV or archive.")
 suppressPackageStartupMessages(library(lavaan))
-archive <- args[2]
-input_name <- readLines(file.path(archive,"source_file.txt"),encoding="UTF-8",warn=FALSE)[1]
-is_absolute <- startsWith(input_name, "/") || grepl("^[A-Za-z]:", input_name) || startsWith(input_name, "\\\\")
-if (!is_absolute) input_name <- file.path(archive, input_name)
-df <- read.csv(input_name)
-vars <- c("BMSI","Wind","Shade","DSR","Received","DayLST","ST")
-stopifnot(nrow(df)==622,!anyDuplicated(df$city_id),all(is.finite(as.matrix(df[vars]))))
-z <- scale(df[,vars],scale=FALSE); z <- as.data.frame(sweep(z,2,sqrt(colMeans(z^2)),"/"))
-base <- readLines(file.path(archive,"models/original_paths__original.txt"))
-reduced <- sub(" + h*BMSI","",base,fixed=TRUE)
-stopifnot(sum(base!=reduced)==1,"ST ~ t*DayLST + g*Received + k*Wind" %in% reduced)
-mods <- list(full=base,drop_BMSI_ST=reduced)
-paths <- list()
-for(k in names(mods)) for(est in c("ML","MLR")){
- id <- paste(k,est,sep="_")
- f <- sem(paste(mods[[k]],collapse="\n"),data=z,estimator=est,ov.order="data",fixed.x=FALSE,
-   meanstructure=FALSE,auto.cov.y=FALSE,auto.cov.lv.x=FALSE,control=list(iter.max=10000,eval.max=20000))
- stopifnot(lavInspect(f,"converged"),lavInspect(f,"post.check"),min(eigen(lavInspect(f,"information"),symmetric=TRUE)$values)>0)
- p <- standardizedSolution(f);raw <- parameterEstimates(f)
-                                                                           
-                                                                                      
- pairs <- paste(raw$lhs,raw$op,raw$rhs)
- p$p_raw <- raw$pvalue[match(paste(p$lhs,p$op,p$rhs),pairs)]
- paths[[id]] <- cbind(model=k,estimator=est,p)
+
+output <- file.path(args[1], "figure3b_paths.csv")
+if (file.exists(output)) stop("Output already exists. Choose another directory.")
+input <- args[2]
+if (dir.exists(input)) {
+    message("Using the historical city sample, not the revised shared-pixel sample.")
+    filename <- readLines(file.path(input, "source_file.txt"), n = 1L, warn = FALSE,
+                        encoding = "UTF-8")
+    absolute <- startsWith(filename, "/") || startsWith(filename, "\\\\") ||
+                grepl("^[A-Za-z]:", filename)
+    input <- if (absolute) filename else file.path(input, filename)
 }
-p <- do.call(rbind,paths)
-for(k in names(mods)){a<-subset(p,model==k & estimator=="ML");b<-subset(p,model==k & estimator=="MLR");stopifnot(max(abs(a$est.std-b$est.std))<1e-6)}
-prior<-read.csv(file.path(archive,"standardized_parameters.csv"))
-a<-subset(p,model=="full" & estimator=="MLR" & op=="~");b<-subset(prior,family=="original_paths" & variant=="original" & op=="~")
-stopifnot(nrow(a)==11,max(abs(a$est.std-b$est.std))<1e-6)
-write.csv(p,"paths.csv",row.names=FALSE);writeLines(reduced,"model.txt")
-print(subset(p,lhs=="ST" & op=="~" & rhs=="DayLST",select=c(model,estimator,est.std,se,pvalue,p_raw,ci.lower,ci.upper)),digits=5)
+
+cities <- read.csv(input)
+vars <- c("Shade", "Received", "DSR", "DayLST", "ST", "Wind", "BMSI")
+stopifnot(all(c("city_id", vars) %in% names(cities)), !anyNA(cities$city_id),
+          !anyDuplicated(cities$city_id), all(is.finite(as.matrix(cities[vars]))))
+x <- scale(cities[vars], scale = FALSE)
+sd0 <- sqrt(colMeans(x^2))
+stopifnot(all(sd0 > 0), qr(x)$rank == length(vars))
+z <- as.data.frame(sweep(x, 2L, sd0, "/"))
+
+# The two exogenous variances are fixed to their standardized values,
+# as in the semopy implementation. Their covariance is estimated.
+model <- "
+    Wind ~ BMSI
+    Shade ~ BMSI
+    Received ~ Shade + DSR
+    DayLST ~ Received + Wind
+    ST ~ DayLST + Received + Wind + BMSI
+    BMSI ~~ DSR
+    Shade ~~ DSR
+    Wind ~~ DSR
+    Wind ~~ Shade
+    BMSI ~~ 1*BMSI
+    DSR ~~ 1*DSR
+"
+fit <- sem(model, data = z, estimator = "ML", fixed.x = FALSE,
+           meanstructure = FALSE, auto.cov.y = FALSE, auto.cov.lv.x = FALSE,
+           control = list(iter.max = 10000, eval.max = 20000))
+stopifnot(lavInspect(fit, "converged"), lavInspect(fit, "post.check"))
+paths <- subset(parameterEstimates(fit, standardized = TRUE), op == "~")
+edges <- paste(paths$rhs, paths$lhs)
+displayed <- c("BMSI Wind", "BMSI Shade", "Shade Received", "DSR Received",
+          "Received DayLST", "Wind DayLST", "DayLST ST", "BMSI ST")
+stopifnot(!anyDuplicated(edges), setequal(edges, c(displayed, "Received ST", "Wind ST")))
+selected <- paths[match(displayed, edges), c("rhs", "lhs", "std.all")]
+names(selected) <- c("From", "To", "Standardized beta")
+stopifnot(all(is.finite(selected[[3]])))
+dir.create(args[1], recursive = TRUE, showWarnings = FALSE)
+write.csv(selected, output, row.names = FALSE)
