@@ -18,8 +18,6 @@ for p in [OUT, CACHE, R / 'jobs', R / 'done', R / 'logs']:
 GROUPS = ['OPL_months', 'end_month']
 COV = ['background_DSR_monthly_mean_Wm2', 'ESA_tree_grass_pct', 'pixel_DEM_m', 'Preseason_sos_ppt', 'Preseason_sos_vpd', 'pixel_preseason_background_wind_ms']
 SPECS = {'e': ('pixel_BMSI_A', 'received_direct_DSR_proxy_Wm2', COV + ['lat', 'lon', 'Preseason_sos_tmean']), 'f': ('received_direct_DSR_proxy_Wm2', 'lst_day_c', COV + ['pixel_BMSI_A', 'lat', 'lon', 'Preseason_sos_tmean'])}
-SEM = 'Wind ~ BMSI\nShade ~ BMSI\nReceived ~ Shade + DSR\nDayLST ~ BMSI + Wind + Received\nST ~ BMSI + Wind + Received + DayLST\nBMSI ~~ DSR\nShade ~~ DSR\nWind ~~ DSR\nWind ~~ Shade'
-COLS = {'BMSI': 'BMSI_A', 'Wind': 'Preseason_sos_ws', 'Shade': 'city_shade', 'DSR': 'city_background_DSR', 'Received': 'city_received_radiation', 'DayLST': 'lst_day_c', 'ST': 'ST_OLS_days_per_C'}
 
 def save(p, x):
     t = p.with_suffix(p.suffix + '.tmp')
@@ -329,111 +327,6 @@ def psm_summary(label):
     save(folder / 'summary.json', stats)
     return stats
 
-def sem_fit(d, detail=False):
-    from semopy import Model
-    a = d[list(COLS)].astype(float)
-    z = (a - a.mean()) / a.std(ddof=0)
-    m = Model(SEM)
-    fit = m.fit(z, obj='MLW')
-    if not fit.success:
-        raise ValueError('SEM did not converge')
-    p = m.inspect(std_est=True, information='expected' if detail else None)
-    v = {(r.rval, r.lval): r['Est. Std'] for (_, r) in p[p.op == '~'].iterrows()}
-    bs = v['BMSI', 'Shade']
-    sr = v['Shade', 'Received']
-    rl = v['Received', 'DayLST']
-    lt = v['DayLST', 'ST']
-    bw = v['BMSI', 'Wind']
-    wl = v['Wind', 'DayLST']
-    bl = v['BMSI', 'DayLST']
-    effects = dict(ST_from_radiation_via_LST=rl * lt, ST_via_shade_radiation_LST=bs * sr * rl * lt, ST_via_wind_LST=bw * wl * lt, LST_via_shade=bs * sr * rl, LST_via_wind=bw * wl, LST_direct=bl, ST_direct=v['BMSI', 'ST'], ST_via_LST_direct=bl * lt, ST_via_wind=bw * v['Wind', 'ST'], ST_via_shade_radiation=bs * sr * v['Received', 'ST'])
-    effects['ST_sum'] = sum((effects[k] for k in ['ST_direct', 'ST_via_LST_direct', 'ST_via_wind', 'ST_via_shade_radiation', 'ST_via_shade_radiation_LST', 'ST_via_wind_LST']))
-    if not detail:
-        return effects
-    return (effects, p)
-
-
-def sem_prepare():
-    q = pd.read_csv(CACHE / 'full_pixels_LST.csv.gz', dtype={'pixel_id': str}, float_precision='round_trip')
-    raw = pd.read_csv(IN / 'old_city_sem.csv')
-    old = pd.read_csv(IN / 'old50_corrected.csv.gz', dtype={'pixel_id': str}, float_precision='round_trip')
-    fields = {'shade_fraction': 'city_shade', 'background_DSR_monthly_mean_Wm2': 'city_background_DSR', 'received_direct_DSR_proxy_Wm2': 'city_received_radiation', 'lst_day_c': 'lst_day_c'}
-
-    def assemble(p, weights=None):
-        rows = []
-        for (cid, g) in p.groupby('city_id'):
-            row = {'city_id': cid, 'eligible_pixels': len(g), 'LST_valid_pixels': int(g.lst_day_c.notna().sum())}
-            for (src, dst) in fields.items():
-                valid = g[src].notna()
-                w = np.ones(len(g)) if weights is None else g[weights].to_numpy()
-                row[dst] = float(np.average(g.loc[valid, src], weights=w[valid])) if valid.any() else np.nan
-            rows.append(row)
-        agg = pd.DataFrame(rows)
-        d = raw.drop(columns=list(fields.values())).merge(agg, on='city_id', how='inner')
-        return d
-    variants = {'legacy_city_inputs': raw, 'old50_corrected_window': assemble(old, 'pixel_city_weight')}
-    sub = q[q.pixel_id.isin(old.pixel_id)].copy()
-    pop = q.groupby(['city_id', 'sample_stratum']).size()
-    ns = sub.groupby(['city_id', 'sample_stratum']).size()
-    sub['sample_weight'] = [pop.loc[c, s] / ns.loc[c, s] for (c, s) in zip(sub.city_id, sub.sample_stratum)]
-    variants['old50_new_receivers'] = assemble(sub, 'sample_weight')
-    variants['full_field'] = assemble(q)
-    folder = OUT / 'SEM'
-    folder.mkdir(exist_ok=True)
-    for (name, d) in variants.items():
-        keep = ['city_id', 'lon_gpkg', 'lat_gpkg', *COLS.values()]
-        d = d[keep].rename(columns={v: k for (k, v) in COLS.items()}).replace([np.inf, -np.inf], np.nan).dropna().reset_index(drop=True)
-        d.to_csv(folder / f'{name}_input.csv', index=False)
-        variants[name] = d
-        (eff, p) = sem_fit(d, True)
-        p.to_csv(folder / f'{name}_paths.csv', index=False)
-        save(folder / f'{name}_effects.json', eff)
-    common = set.intersection(*(set(d.city_id) for d in variants.values()))
-    rows = []
-    for (name, d) in variants.items():
-        (eff, p) = sem_fit(d[d.city_id.isin(common)], True)
-        p.to_csv(folder / f'{name}_common_paths.csv', index=False)
-        rows.append(dict(variant=name, n_cities=int(d.city_id.isin(common).sum()), **eff))
-    pd.DataFrame(rows).to_csv(folder / 'common_city_comparison.csv', index=False)
-    for size in [5, 10]:
-        for start in range(0, 1000, 25):
-            job(f'sem_boot_{size}_{start}', 'sem_boot', dict(size=size, start=start, stop=start + 25), memory=1.5, priority=30)
-    return dict(common_cities=len(common), variant_n={k: len(v) for (k, v) in variants.items()})
-
-def sem_boot(size, start, stop):
-    d = pd.read_csv(OUT / 'SEM/full_field_input.csv')
-    blocks = np.floor((d[['lon_gpkg', 'lat_gpkg']].to_numpy() + [180, 90]) / size).astype(int)
-    (_, group) = np.unique(blocks, axis=0, return_inverse=True)
-    u = np.unique(group)
-    lookup = [np.flatnonzero(group == g) for g in u]
-    rows = []
-    for i in range(start, stop):
-        rng = np.random.default_rng(20261024 + i * 7919 + size)
-        ix = np.concatenate([lookup[g] for g in rng.choice(u, len(u), replace=True)])
-        try:
-            result = dict(replicate=i, **sem_fit(d.iloc[ix]))
-        except Exception as exc:
-            result = dict(replicate=i, error=str(exc))
-        rows.append(result)
-    folder = OUT / 'SEM/bootstrap'
-    folder.mkdir(exist_ok=True)
-    save(folder / f'{size}_{start}.json', rows)
-    return dict(size=size, start=start, successful=sum(('error' not in r for r in rows)), attempted=len(rows))
-
-def sem_summary():
-    effects = json.loads((OUT / 'SEM/full_field_effects.json').read_text())
-    rows = []
-    for size in [5, 10]:
-        values = []
-        for start in range(0, 1000, 25):
-            values.extend(json.loads((OUT / 'SEM/bootstrap' / f'{size}_{start}.json').read_text()))
-        good = pd.DataFrame([v for v in values if 'error' not in v])
-        good.to_csv(OUT / 'SEM' / f'bootstrap_{size}deg.csv', index=False)
-        for (path, estimate) in effects.items():
-            rows.append(dict(path=path, block_degrees=size, estimate=estimate, ci_low=good[path].quantile(0.025), ci_high=good[path].quantile(0.975), successful=len(good), attempted=len(values)))
-    pd.DataFrame(rows).to_csv(OUT / 'SEM/indirect_effects_CI.csv', index=False)
-    return dict(successful_by_block_degrees={s: next((r['successful'] for r in rows if r['block_degrees'] == s)) for s in [5, 10]})
-
 def main():
     spec = json.loads(Path(sys.argv[1]).read_text())
     name = spec['name']
@@ -443,7 +336,7 @@ def main():
     import resource
     limit = int((spec.get('memory_GiB', 2) + 2) * 1024 ** 3)
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
-    funcs = {'index': spatial_index, 'lst': lst_month, 'aggregate_lst': aggregate_lst, 'psm_prepare': psm_prepare, 'match': match, 'psm_summary': psm_summary, 'sem_prepare': sem_prepare, 'sem_boot': sem_boot, 'sem_summary': sem_summary}
+    funcs = {'index': spatial_index, 'lst': lst_month, 'aggregate_lst': aggregate_lst, 'psm_prepare': psm_prepare, 'match': match, 'psm_summary': psm_summary}
     try:
         result = funcs[kind](**args)
     except Exception:

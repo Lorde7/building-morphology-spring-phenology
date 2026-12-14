@@ -1,20 +1,11 @@
-# Figure 3b, R/lavaan implementation. Pass a city_means.csv or an original
-# archive directory after the output directory. The archive has older inputs.
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 2L) stop("Supply an output directory and a city CSV or archive.")
+if (length(args) != 2L) stop("Supply an output directory and a city CSV.")
 suppressPackageStartupMessages(library(lavaan))
 
 output <- file.path(args[1], "figure3b_paths.csv")
 if (file.exists(output)) stop("Output already exists. Choose another directory.")
 input <- args[2]
-if (dir.exists(input)) {
-    message("Using the historical city sample, not the revised shared-pixel sample.")
-    filename <- readLines(file.path(input, "source_file.txt"), n = 1L, warn = FALSE,
-                        encoding = "UTF-8")
-    absolute <- startsWith(filename, "/") || startsWith(filename, "\\\\") ||
-                grepl("^[A-Za-z]:", filename)
-    input <- if (absolute) filename else file.path(input, filename)
-}
+if (!file.exists(input) || dir.exists(input)) stop("Supply the shared-pixel city_means.csv file.")
 
 cities <- read.csv(input)
 vars <- c("Shade", "Received", "DSR", "DayLST", "ST", "Wind", "BMSI")

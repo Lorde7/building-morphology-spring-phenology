@@ -1,16 +1,6 @@
-"""City-scale SEM for Figure 3b. Fit ten paths in five equations and report eight coefficients.
+"""Fit the ten Figure 3b paths and report eight standardized coefficients.
 
     python mechanism_sem.py --input city_means.csv --workdir results
-
-The revised analysis uses one row per city. Shade, Received, DSR, DayLST
-and ST must be averaged over the same eligible pixels within a city.
-BMSI and Wind retain their citywide values. Cities have equal weight.
-Supply the revised city table separately. The older input in sem_archive
-represents a different sample and cannot reproduce the revised coefficients.
-
-For --input, install semopy==2.3.11, pandas and numpy. The --archive
-interface runs the same path specification in R/lavaan on archived data.
-Both interfaces write only figure3b_paths.csv (standardized coefficients).
 """
 
 import argparse
@@ -95,25 +85,23 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--workdir", type=Path, required=True)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--input", type=Path, help="Shared-pixel city_means.csv")
-    mode.add_argument("--archive", type=Path, help="Legacy input directory for R/lavaan")
-    parser.add_argument("--rscript", default="Rscript", help="Rscript for --archive")
+    parser.add_argument("--input", type=Path, required=True, help="Shared-pixel city_means.csv")
+    parser.add_argument("--rscript", help="Run lavaan with this Rscript executable instead of semopy")
     args = parser.parse_args()
     output = args.workdir / "figure3b_paths.csv"
     if output.exists():
         parser.error(f"{output} already exists. Choose another output directory.")
 
-    if args.archive is not None:
-        executable = shutil.which(args.rscript)
-        if executable is None or not args.archive.is_dir():
-            parser.error("Supply an existing archive and an Rscript executable.")
-        script = Path(__file__).with_name("mechanism_sem_original.R")
-        return subprocess.call([executable, str(script), str(args.workdir.resolve()),
-                                str(args.archive.resolve())])
-
     if not args.input.is_file():
         parser.error("Supply the shared-pixel city_means.csv file.")
+    if args.rscript is not None:
+        executable = shutil.which(args.rscript)
+        if executable is None:
+            parser.error("Supply an Rscript executable.")
+        script = Path(__file__).with_name("mechanism_sem_original.R")
+        return subprocess.call([executable, str(script), str(args.workdir.resolve()),
+                                str(args.input.resolve())])
+
     try:
         paths = fit_figure_paths(args.input)
     except ImportError as exc:
