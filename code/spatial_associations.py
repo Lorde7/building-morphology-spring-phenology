@@ -29,7 +29,8 @@ NPZ = input_path('figure1_zonal_npz', 'experiment_figure1/zonal_pixels.npz')
 OLS = input_path('figure1_ols_raster', 'experiment_figure1/ST_OLS.tif')
 OPL = input_path('figure1_opl_raster', 'experiment_figure1/OPL.tif')
 SAMPLE = input_path('figure1_radiation_pixels', 'experiment_figure1/radiation_pixels.csv')
-COVARS = ['background_DSR_monthly_mean_Wm2', 'Preseason_sos_ws', 'Preseason_sos_ppt', 'Preseason_sos_vpd', 'ESA_tree_grass_pct', 'DEM']
+ZONAL_COVARS = ['Preseason_sos_ws', 'Preseason_sos_ppt', 'ESA_tree_grass_pct', 'DEM', 'Preseason_sos_tmean']
+COVARS = ['background_DSR_monthly_mean_Wm2', *ZONAL_COVARS]
 ALPHA = 0.05
 BLOCK_METRES = 2000.0
 CATEGORIES = ['negative_significant', 'negative_nonsignificant', 'positive_nonsignificant', 'positive_significant']
@@ -69,7 +70,7 @@ def assemble_input():
     city = z['city_id']
     idx = np.flatnonzero((z['zone_type'] == 0) & np.isin(city, cities.city_id.to_numpy()))
     d = pd.DataFrame(dict(source_index=idx, city_id=city[idx].astype(int), lon=z['lon'][idx], lat=z['lat'][idx], pixel_BMSI_A=z['Building_BMSI_A_equal_tertile'][idx]))
-    for col in ['Preseason_sos_ws', 'Preseason_sos_ppt', 'Preseason_sos_vpd', 'ESA_tree_grass_pct', 'DEM']:
+    for col in ZONAL_COVARS:
         d[col] = z[col][idx]
     d = d.replace([np.inf, -np.inf, -9999], np.nan)
     print('ALL_URBAN_CACHE', len(d), 'READ_OLS', flush=True)
