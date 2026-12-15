@@ -20,25 +20,23 @@ root = Path(configured_path('experiment_figure3_station_matching.path1'))
 source = Path(configured_path('experiment_figure3_station_matching.path2'))
 d = pd.read_csv(source)
 assert len(d) == 1177 and d.station_key.is_unique
-paths = {'ppt_dem': root / 'data/delivery/station_covariates_v2.csv', 'vpd': root / 'data/delivery/station_vpd.csv', 'wind': root / 'data/root_background_wind/station_background_wind.csv', 'cover': root / 'data/root_worldcover/station_worldcover2020.csv'}
+paths = {'ppt_dem': root / 'data/delivery/station_covariates_v2.csv', 'wind': root / 'data/root_background_wind/station_background_wind.csv', 'cover': root / 'data/root_worldcover/station_worldcover2020.csv'}
 for p in paths.values():
     assert p.exists(), p
-features = [('ppt_dem', ['preseason_ppt', 'elevation_dem_native_point']), ('vpd', ['preseason_vpd_kPa', 'complete_years']), ('wind', ['background_preseason_wind_ms', 'background_wind_complete_years']), ('cover', ['ESA_tree_grass_pct', 'worldcover_valid_cells'])]
+features = [('ppt_dem', ['preseason_ppt', 'elevation_dem_native_point']), ('wind', ['background_preseason_wind_ms', 'background_wind_complete_years']), ('cover', ['ESA_tree_grass_pct', 'worldcover_valid_cells'])]
 for (name, cols) in features:
     f = pd.read_csv(paths[name])
     assert len(f) == 1177 and f.station_key.is_unique and (set(f.station_key) == set(d.station_key))
     d = d.merge(f[['station_key'] + cols], on='station_key', validate='one_to_one', sort=False)
 assert d.station_key.tolist() == pd.read_csv(source).station_key.tolist()
 assert d.ESA_tree_grass_pct.dropna().between(0, 100).all()
-assert d.preseason_vpd_kPa.dropna().between(0, 20).all()
 assert d.background_preseason_wind_ms.dropna().between(0, 100).all()
 assert d.preseason_ppt.dropna().ge(0).all()
-assert (d.preseason_vpd_kPa.isna() | d.complete_years.ge(1)).all()
 assert (d.background_preseason_wind_ms.isna() | d.background_wind_complete_years.ge(1)).all()
 assert np.array_equal(d['treat'].to_numpy(), (d.bmsi > d.source_median_BMSI).astype(int).to_numpy())
 oldcov = ['latitude', 'longitude', 'background_DSR_mean_W_m2', 'OPL', 'n_complete_OPL_wind_years', 'height_log', 'Ta_OPL_mean_C']
-newcov = ['latitude', 'longitude', 'background_DSR_mean_W_m2', 'n_complete_OPL_wind_years', 'height_log', 'Ta_OPL_mean_C', 'ESA_tree_grass_pct', 'elevation_dem_native_point', 'preseason_ppt', 'preseason_vpd_kPa', 'background_preseason_wind_ms']
-assert len(newcov) == 11 and 'OPL' not in newcov
+newcov = ['latitude', 'longitude', 'background_DSR_mean_W_m2', 'n_complete_OPL_wind_years', 'height_log', 'Ta_OPL_mean_C', 'ESA_tree_grass_pct', 'elevation_dem_native_point', 'preseason_ppt', 'background_preseason_wind_ms']
+assert len(newcov) == 10 and 'OPL' not in newcov
 complete = np.isfinite(d[newcov].to_numpy(float)).all(axis=1)
 cohort = d.loc[complete].copy()
 assert not cohort.empty

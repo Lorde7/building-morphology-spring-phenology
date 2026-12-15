@@ -16,7 +16,7 @@ CACHE = R / 'cache'
 for p in [OUT, CACHE, R / 'jobs', R / 'done', R / 'logs']:
     p.mkdir(exist_ok=True)
 GROUPS = ['OPL_months', 'end_month']
-COV = ['background_DSR_monthly_mean_Wm2', 'ESA_tree_grass_pct', 'pixel_DEM_m', 'Preseason_sos_ppt', 'Preseason_sos_vpd', 'pixel_preseason_background_wind_ms']
+COV = ['background_DSR_monthly_mean_Wm2', 'ESA_tree_grass_pct', 'pixel_DEM_m', 'Preseason_sos_ppt', 'pixel_preseason_background_wind_ms']
 SPECS = {'e': ('pixel_BMSI_A', 'received_direct_DSR_proxy_Wm2', COV + ['lat', 'lon', 'Preseason_sos_tmean']), 'f': ('received_direct_DSR_proxy_Wm2', 'lst_day_c', COV + ['pixel_BMSI_A', 'lat', 'lon', 'Preseason_sos_tmean'])}
 
 def save(p, x):
@@ -323,7 +323,7 @@ def psm_summary(label):
         old = json.loads((IN / f"old_{('e_BMSI_received' if which == 'e' else 'f_received_dayLST')}_summary.json").read_text(encoding='utf-8-sig'))
         stats['baseline_n_pair_difference'] = stats['n_pairs'] - old['n_pairs']
         stats['baseline_estimate_difference'] = stats['estimate'] - old['estimate']
-        assert stats['baseline_n_pair_difference'] == 0 and abs(stats['baseline_estimate_difference']) < 1e-09, stats
+        # The archived baseline used a different adjustment set. Report both differences.
     save(folder / 'summary.json', stats)
     return stats
 

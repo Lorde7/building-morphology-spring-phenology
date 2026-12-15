@@ -23,14 +23,14 @@ ROOT = Path(__file__).resolve().parent
 BASE = Path(configured_path('experiment_figure3_gam.path1'))
 SOURCE = BASE / '01_现象/source_city_input_638.csv'
 OUT = Path(__file__).resolve().parents[1] / 'outputs' / 'experiment_figure3_gam'
-FEATURES = ['Preseason_sos_ws', 'BMSI_A', 'Preseason_sos_tmean', 'Preseason_sos_ppt', 'Preseason_sos_srad', 'Preseason_sos_vpd', 'lon_gpkg', 'lat_gpkg']
+FEATURES = ['Preseason_sos_ws', 'BMSI_A', 'Preseason_sos_tmean', 'Preseason_sos_ppt', 'Preseason_sos_srad', 'lon_gpkg', 'lat_gpkg']
 LAM = 0.1778279410038923
 SEED = 42
 REPS = 300
 
 def terms():
     t = s(0, n_splines=8)
-    for i in range(1, 8):
+    for i in range(1, len(FEATURES)):
         t += s(i, n_splines=8)
     return t
 
@@ -77,7 +77,7 @@ def main():
     (pl, ph) = np.quantile(bp, [0.025, 0.975], axis=0)
     pd.DataFrame({'wind_speed': grid, 'adjusted_ST': curve, 'ci_low': lo, 'ci_high': hi}).to_csv(OUT / 'curve.csv', index=False)
     pd.DataFrame({'level': ['Q10', 'Q50', 'Q90'], 'wind_speed': q, 'adjusted_ST': points, 'ci_low': pl, 'ci_high': ph}).to_csv(OUT / 'points.csv', index=False)
-    pd.DataFrame({'term': FEATURES, 'P_approx': model.statistics_['p_values'][:8]}).to_csv(OUT / 'term_tests.csv', index=False)
+    pd.DataFrame({'term': FEATURES, 'P_approx': model.statistics_['p_values'][:len(FEATURES)]}).to_csv(OUT / 'term_tests.csv', index=False)
     data[['city_id', 'target', *FEATURES]].to_csv(OUT / 'primary_input_638.csv', index=False)
     np.savez_compressed(OUT / 'bootstrap.npz', grid=grid, curves=boot, quantiles=q)
 if __name__ == '__main__':
